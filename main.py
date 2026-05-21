@@ -8,20 +8,27 @@ from database import engine, get_db
 # Importaciones necesarias para el módulo de notificaciones por correo
 from fastapi_mail import ConnectionConfig, FastMail, MessageSchema, MessageType
 
+# --- NUEVAS IMPORTACIONES PARA ENMASCARAR CREDENCIALES ---
+import os
+from dotenv import load_dotenv
+
+# Cargar las variables guardadas en el archivo .env
+load_dotenv()
+
 # Crea las tablas en la base de datos al iniciar
 models.Base.metadata.create_all(bind=engine)
 
 app = FastAPI(title="Sistema de Garita Tecnológica")
 
-# --- CONFIGURACIÓN DE FASTAPI-MAIL ---
+# --- CONFIGURACIÓN DE FASTAPI-MAIL PROTEGIDA ---
 conf = ConnectionConfig(
-    MAIL_USERNAME="geovaniramirez134@gmail.com",  # <-- Coloca aquí el correo de pruebas que creaste
-    MAIL_PASSWORD="fpzu pavl ghhn omkf",            # Tu contraseña de aplicación de 16 letras
-    MAIL_FROM="geovaniramirez134@gmail.com",      # <-- Coloca tu correo aquí también
-    MAIL_PORT=465,                                  # Puerto SSL estándar de Gmail
+    MAIL_USERNAME=os.getenv("MAIL_USERNAME"),  # Lee el correo desde tu archivo .env
+    MAIL_PASSWORD=os.getenv("MAIL_PASSWORD"),  # Lee la contraseña de aplicación desde tu archivo .env
+    MAIL_FROM=os.getenv("MAIL_USERNAME"),      # Utiliza el mismo correo como emisor
+    MAIL_PORT=465,                             # Puerto SSL estándar de Gmail
     MAIL_SERVER="smtp.gmail.com",
     MAIL_STARTTLS=False,
-    MAIL_SSL_TLS=True,                              # Conexión segura directa SSL
+    MAIL_SSL_TLS=True,                         # Conexión segura directa SSL
     USE_CREDENTIALS=True,
     VALIDATE_CERTS=True
 )
@@ -153,10 +160,8 @@ def registrar_visita_normal(visita: schemas.VisitaCreate, background_tasks: Back
     db.refresh(nueva_visita)
     
     # 4. ENVIAR NOTIFICACIÓN AUTOMÁTICA EN SEGUNDO PLANO
-    # Convertimos la fecha a un formato legible (Día/Mes/Año Hora:Minutos:Segundos)
     fecha_formateada = nueva_visita.fecha_hora_entrada.strftime("%d/%m/%Y %H:%M:%S")
     
-    # Agregamos la tarea para que corra detrás de escena, respondiendo rápido al agente
     background_tasks.add_task(
         enviar_correo_notificacion, 
         correo_vecino=vecino.correo, 
