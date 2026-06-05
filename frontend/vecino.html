@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Panel del Residente - Garita Tecnológica</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+</head>
+<body class="bg-light" x-data="{
+    nombreVecino: localStorage.getItem('nombre_usuario') || 'Vecino',
+    token: localStorage.getItem('token'),
+    rolId: localStorage.getItem('rol_id'),
+    
+    // Variables del formulario
+    nombreVisitante: '',
+    fechaProgramada: '',
+    vecinoId: 3, 
+
+    // Variables de estado
+    codigoInvitacion: '',
+    errorMensaje: '',
+    exitoMensaje: '',
+    cargando: false,
+
+    init() {
+        if (!this.token || this.rolId !== '3') {
+            alert('Acceso no autorizado.');
+            window.location.href = 'index.html';
+        }
+    },
+
+    async crearInvitacion() {
+        this.cargando = true;
+        this.errorMensaje = '';
+        this.exitoMensaje = '';
+        this.codigoInvitacion = '';
+        document.getElementById('qrcode').innerHTML = '';
+
+        let payload = {
+            nombre_visitante: this.nombreVisitante,
+            fecha_programada: this.fechaProgramada,
+            vecino_id: parseInt(this.vecinoId)
+        };
+
+        try {
+            let respuesta = await fetch('http://127.0.0.1:8000/invitaciones/crear/', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': 'Bearer ' + this.token
+                },
+                body: JSON.stringify(payload)
+            });
+
+            let data = await respuesta.json();
+
+            if (!respuesta.ok) {
+                throw new Error(data.detail || 'Error al crear la invitación');
+            }
+
+            this.codigoInvitacion = data.codigo_invitacion;
+            this.exitoMensaje = '¡Invitación pre-autorizada creada con éxito!';
+            
+            // Generar el Código QR físicamente usando la librería
+            new QRCode(document.getElementById('qrcode'), {
+                text: this.codigoInvitacion,
+                width: 180,
+                height: 180,
+                colorDark : '#2c3e50',
+                colorLight : '#ffffff',
+                correctLevel : QRCode.CorrectLevel.H
+            });
+
+            this.nombreVisitante = '';
+            this.fechaProgramada = '';
+
+        } catch (err) {
+            this.errorMensaje = err.message;
+        } finally {
+            this.cargando = false;
+        }
+    },
+
+    cerrarSesion() {
+        localStorage.clear();
+        window.location.href = 'index.html';
+    }
+}">
+
+    <nav class="navbar navbar-expand-lg navbar-dark bg-dark shadow-sm">
+        <div class="container">
+            <a class="navbar-brand fw-bold" href="#">GaritaResidencial</a>
+            <div class="d-flex align-items-center">
+                <span class="text-white me-3">Bienvenido, <strong x-text="nombreVecino"></strong></span>
+                <button @click="cerrarSesion()" class="btn btn-outline-danger btn-sm fw-bold">Cerrar Sesión</button>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container my-5">
+        <div class="row g-4">
+            
+            <div class="col-md-7">
+                <div class="card shadow border-0 rounded-3">
+                    <div class="card-body p-4">
+                        <h4 class="fw-bold text-primary mb-3">Generar Invitación Pre-Autorizada</h4>
+                        <hr>
+                        <form @submit.prevent="crearInvitacion()">
+                            <div class="mb-3">
+                                <label class="form-label fw-semibold">Nombre del Visitante</label>
+                                <input type="text" class="form-control" x-model="nombreVisitante" required>
+                            </div>
+                            <div class="mb-4">
+                                <label class="form-label fw-semibold">Fecha Programada</label>
+                                <input type="date" class="form-control" x-model="fechaProgramada" required>
+                            </div>
+
+                            <div class="alert alert-danger py-2 text-center small" x-show="errorMensaje" x-text="errorMensaje"></div>
+                            <div class="alert alert-success py-2 text-center small" x-show="exitoMensaje" x-text="exitoMensaje"></div>
+
+                            <button type="submit" class="btn btn-primary w-100 fw-bold py-2" :disabled="cargando">
+                                <span x-show="!cargando">Generar Código de Acceso</span>
+                                <span x-show="cargando" class="spinner-border spinner-border-sm"></span>
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-5">
+                <div class="card shadow border-0 rounded-3 text-center h-100 d-flex flex-column align-items-center justify-content-center p-4">
+                    <div id="qrcode" class="mb-3"></div>
+                    <div class="bg-dark text-white p-2 rounded fw-bold fs-4" x-text="codigoInvitacion"></div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+</body>
+</html>

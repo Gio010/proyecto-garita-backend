@@ -4,14 +4,12 @@ from datetime import datetime
 
 # --- ESQUEMAS PARA EL MÓDULO 2: GESTIÓN DE VECINOS ---
 
-# Esquema para recibir los datos al crear un vecino
 class VecinoCreate(BaseModel):
     nombre: str
     correo: EmailStr
-    # El rol_id normalmente es 3 para vecinos
+    password: str
     rol_id: int = 3 
 
-# Esquema para la respuesta que devuelve la API al crear un vecino
 class UsuarioOut(BaseModel):
     id: int
     nombre: str
@@ -24,34 +22,55 @@ class UsuarioOut(BaseModel):
         from_attributes = True
 
 
-# --- ESQUEMAS PARA EL MÓDULO 3: REGISTRO DE VISITANTES ---
+# --- ESQUEMAS PARA EL MÓDULO DE GESTIÓN DE ROLES Y AGENTES ---
 
-# Esquema para capturar los datos de una visita en garita [cite: 41, 42, 43]
-class VisitaCreate(BaseModel):
-    nombre_visitante: str
-    dpi_licencia: str
-    placa_vehiculo: Optional[str] = None
-    codigo_vecino: str  # El código único (ej: VN-D75B) que proporciona el visitante [cite: 72]
-    agente_id: int      # ID del agente de seguridad que realiza el registro [cite: 96]
+class RolCreate(BaseModel):
+    nombre: str
 
-# Esquema para mostrar la información de la visita registrada [cite: 120, 174]
-class VisitaOut(BaseModel):
+class RolOut(BaseModel):
     id: int
-    nombre_visitante: str
-    fecha_hora_entrada: datetime
-    tipo_ingreso: str
+    nombre: str
 
     class Config:
         from_attributes = True
 
+class EmpleadoCreate(BaseModel):
+    nombre: str
+    correo: EmailStr
+    password: str
+    rol_id: int
+
+
+# --- ESQUEMAS PARA EL MÓDULO 3: REGISTRO DE VISITANTES ---
+
+class VisitaCreate(BaseModel):
+    nombre_visitante: str
+    dpi_licencia: str
+    placa_vehiculo: Optional[str] = None
+    codigo_vecino: str
+    agente_id: int
+
+class VisitaOut(BaseModel):
+    id: int
+    nombre_visitante: str
+    dpi_licencia: str
+    placa_vehiculo: Optional[str] = None
+    vivienda_id: int
+    agente_id: int
+    tipo_ingreso: str
+    fecha_hora_entrada: datetime
+    fecha_hora_salida: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+
 # --- ESQUEMAS PARA EL MÓDULO DE VIVIENDAS ---
 
-# Esquema para recibir los datos al crear una vivienda
 class ViviendaCreate(BaseModel):
     direccion: str
-    vecino_id: int  # El ID numérico del vecino (por ejemplo: 1 o 2)
+    vecino_id: int
 
-# Esquema para la respuesta que devuelve la API
 class ViviendaOut(BaseModel):
     id: int
     direccion: str
@@ -59,3 +78,53 @@ class ViviendaOut(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+# --- ESQUEMAS PARA EL MÓDULO 3: REPORTES E HISTORIALES ---
+
+class ReporteVisitaOut(BaseModel):
+    id: int
+    nombre_visitante: str
+    dpi_licencia: str
+    placa_vehiculo: Optional[str] = None
+    vivienda_id: int
+    agente_id: int
+    tipo_ingreso: str
+    fecha_hora_entrada: datetime
+    fecha_hora_salida: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+class VisitaSalidaOut(BaseModel):
+    id: int
+    nombre_visitante: str
+    fecha_hora_entrada: datetime
+    fecha_hora_salida: datetime
+
+    class Config:
+        from_attributes = True
+
+
+# --- NUEVOS ESQUEMAS: INGRESSOS PRE-AUTORIZADOS (INVITACIONES) ---
+
+class InvitacionCreate(BaseModel):
+    nombre_visitante: str
+    fecha_programada: str # Formato esperado "AAAA-MM-DD"
+    vecino_id: int
+
+class InvitacionOut(BaseModel):
+    id: int
+    codigo_invitacion: str
+    nombre_visitante: str
+    fecha_programada: str
+    usada: bool
+
+    class Config:
+        from_attributes = True
+
+class ValidarInvitacionIn(BaseModel):
+    codigo_invitacion: str
+    dpi_licencia: str
+    placa_vehiculo: Optional[str] = None
+    agente_id: int

@@ -1,15 +1,16 @@
-from sqlalchemy import Column, Integer, String, ForeignKey, Boolean, Text, TIMESTAMP
+from sqlalchemy import Column, Integer, String, ForeignKey, Boolean, Text, TIMESTAMP, DateTime
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
+from datetime import datetime
 from database import Base  # Esta es la base que conecta con engine
 
-# Módulo 1: Autenticación y Roles [cite: 122, 161]
+# Módulo 1: Autenticación y Roles
 class Rol(Base):
     __tablename__ = "roles"
     id = Column(Integer, primary_key=True, index=True)
     nombre = Column(String(50), unique=True, nullable=False)
 
-# Módulo 1 y 2: Usuarios y Vecinos [cite: 108, 164]
+# Módulo 1 y 2: Usuarios y Vecinos
 class Usuario(Base):
     __tablename__ = "usuarios"
     id = Column(Integer, primary_key=True, index=True)
@@ -17,12 +18,12 @@ class Usuario(Base):
     correo = Column(String(100), unique=True, nullable=False)
     password_hash = Column(Text, nullable=False)
     rol_id = Column(Integer, ForeignKey("roles.id"))
-    codigo_unico = Column(String(20), unique=True) # Generado automáticamente [cite: 109, 166]
+    codigo_unico = Column(String(20), unique=True) # Generado automáticamente
     activo = Column(Boolean, default=True)
 
     rol = relationship("Rol")
 
-# Módulo 2: Viviendas [cite: 110, 165]
+# Módulo 2: Viviendas
 class Vivienda(Base):
     __tablename__ = "viviendas"
     id = Column(Integer, primary_key=True, index=True)
@@ -31,22 +32,34 @@ class Vivienda(Base):
 
     vecino = relationship("Usuario")
 
-# Módulos 3, 4 y 7: Registro de Visitas e Historial [cite: 168, 175, 185]
+# Módulos 3, 4 y 7: Registro de Visitas e Historial
 class Visita(Base):
     __tablename__ = "visitas"
     id = Column(Integer, primary_key=True, index=True)
-    nombre_visitante = Column(String(100), nullable=False) # [cite: 169]
-    dpi_licencia = Column(String(50), nullable=False) # [cite: 170]
-    placa_vehiculo = Column(String(20)) # [cite: 171]
+    nombre_visitante = Column(String(100), nullable=False)
+    dpi_licencia = Column(String(50), nullable=False)
+    placa_vehiculo = Column(String(20))
     vivienda_id = Column(Integer, ForeignKey("viviendas.id"))
-    agente_id = Column(Integer, ForeignKey("usuarios.id")) # Agente que registra [cite: 96]
-    tipo_ingreso = Column(String(20), nullable=False) # 'Normal' o 'Prerregistro' [cite: 97, 174, 237]
-    qr_code = Column(Text) # Para ingresos con QR [cite: 54, 114, 176]
-    fecha_hora_entrada = Column(TIMESTAMP, server_default=func.now()) # [cite: 120, 184]
-    fecha_hora_salida = Column(TIMESTAMP) # [cite: 120]
-    valido_hasta = Column(TIMESTAMP) # Vigencia del QR [cite: 235]
-    estado_correo = Column(String(20)) # Estado de notificación [cite: 180]
+    agente_id = Column(Integer, ForeignKey("usuarios.id")) # Agente que registra (Único y correcto)
+    tipo_ingreso = Column(String(20), nullable=False) # 'Normal' o 'Pre-autorizado'
+    qr_code = Column(Text) # Para ingresos con QR
+    fecha_hora_entrada = Column(TIMESTAMP, server_default=func.now())
+    fecha_hora_salida = Column(TIMESTAMP)
+    valido_hasta = Column(TIMESTAMP) # Vigencia del QR
+    estado_correo = Column(String(20)) # Estado de notificación
 
     vivienda = relationship("Vivienda")
-    # Se especifica foreign_keys para evitar ambigüedad con otros campos de usuario
     agente = relationship("Usuario", foreign_keys=[agente_id])
+
+# NUEVO - MÓDULO DE INGRESOS PRE-AUTORIZADOS
+class Invitacion(Base):
+    __tablename__ = "invitaciones"
+    id = Column(Integer, primary_key=True, index=True)
+    codigo_invitacion = Column(String(15), unique=True, index=True) # Ej: INV-482910
+    nombre_visitante = Column(String(100), nullable=False)
+    fecha_programada = Column(String(10), nullable=False) # Formato: AAAA-MM-DD
+    vecino_id = Column(Integer, ForeignKey("usuarios.id"))
+    usada = Column(Boolean, default=False)
+    fecha_creacion = Column(DateTime, default=datetime.utcnow)
+
+    vecino = relationship("Usuario")
