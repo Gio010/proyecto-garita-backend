@@ -12,13 +12,11 @@
     nombreVecino: localStorage.getItem('nombre_usuario') || 'Vecino',
     token: localStorage.getItem('token'),
     rolId: localStorage.getItem('rol_id'),
+    vecinoId: localStorage.getItem('usuario_id'), 
     
-    // Variables del formulario
     nombreVisitante: '',
     fechaProgramada: '',
-    vecinoId: 3, 
 
-    // Variables de estado
     codigoInvitacion: '',
     errorMensaje: '',
     exitoMensaje: '',
@@ -38,10 +36,19 @@
         this.codigoInvitacion = '';
         document.getElementById('qrcode').innerHTML = '';
 
+        // Validamos que realmente exista el ID en el navegador antes de enviar
+        if (!this.vecinoId || isNaN(this.vecinoId)) {
+            this.errorMensaje = 'Error: No se encontró tu ID de vecino. Por favor cierra sesión y vuelve a entrar.';
+            this.cargando = false;
+            return;
+        }
+
+        const idConvertido = parseInt(this.vecinoId);
+
         let payload = {
             nombre_visitante: this.nombreVisitante,
             fecha_programada: this.fechaProgramada,
-            vecino_id: parseInt(this.vecinoId)
+            vecino_id: idConvertido
         };
 
         try {
@@ -57,26 +64,34 @@
             let data = await respuesta.json();
 
             if (!respuesta.ok) {
-                throw new Error(data.detail || 'Error al crear la invitación');
+                // Traducimos el error 422 de FastAPI a texto legible
+                let mensajeReal = 'Error al crear la invitación';
+                if (data.detail) {
+                    if (Array.isArray(data.detail)) {
+                        // Si es un error 422, sacamos el nombre del campo exacto que falló
+                        let campoQueFalla = data.detail[0].loc[data.detail[0].loc.length - 1];
+                        mensajeReal = `Falla en el campo del backend: ` + campoQueFalla + `. Revisa tu main.py`;
+                    } else {
+                        // Si es un error 400 normal con texto
+                        mensajeReal = data.detail;
+                    }
+                }
+                throw new Error(mensajeReal);
             }
 
             this.codigoInvitacion = data.codigo_invitacion;
-            this.exitoMensaje = '¡Invitación pre-autorizada creada con éxito!';
+            this.exitoMensaje = '¡Invitación creada con éxito!';
             
-            // Generar el Código QR físicamente usando la librería
             new QRCode(document.getElementById('qrcode'), {
                 text: this.codigoInvitacion,
-                width: 180,
-                height: 180,
-                colorDark : '#2c3e50',
-                colorLight : '#ffffff',
-                correctLevel : QRCode.CorrectLevel.H
+                width: 180, height: 180, colorDark : '#2c3e50', colorLight : '#ffffff', correctLevel : QRCode.CorrectLevel.H
             });
 
             this.nombreVisitante = '';
             this.fechaProgramada = '';
 
         } catch (err) {
+            // Ahora sí mostrará el texto real en la alerta roja en lugar de [object Object]
             this.errorMensaje = err.message;
         } finally {
             this.cargando = false;
@@ -101,12 +116,10 @@
 
     <div class="container my-5">
         <div class="row g-4">
-            
             <div class="col-md-7">
                 <div class="card shadow border-0 rounded-3">
                     <div class="card-body p-4">
                         <h4 class="fw-bold text-primary mb-3">Generar Invitación Pre-Autorizada</h4>
-                        <hr>
                         <form @submit.prevent="crearInvitacion()">
                             <div class="mb-3">
                                 <label class="form-label fw-semibold">Nombre del Visitante</label>
@@ -117,8 +130,8 @@
                                 <input type="date" class="form-control" x-model="fechaProgramada" required>
                             </div>
 
-                            <div class="alert alert-danger py-2 text-center small" x-show="errorMensaje" x-text="errorMensaje"></div>
-                            <div class="alert alert-success py-2 text-center small" x-show="exitoMensaje" x-text="exitoMensaje"></div>
+                            <div class="alert alert-danger py-2 text-center" x-show="errorMensaje" x-text="errorMensaje"></div>
+                            <div class="alert alert-success py-2 text-center" x-show="exitoMensaje" x-text="exitoMensaje"></div>
 
                             <button type="submit" class="btn btn-primary w-100 fw-bold py-2" :disabled="cargando">
                                 <span x-show="!cargando">Generar Código de Acceso</span>
@@ -135,7 +148,6 @@
                     <div class="bg-dark text-white p-2 rounded fw-bold fs-4" x-text="codigoInvitacion"></div>
                 </div>
             </div>
-
         </div>
     </div>
 </body>

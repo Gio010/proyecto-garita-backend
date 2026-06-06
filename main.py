@@ -6,6 +6,7 @@ from sqlalchemy import desc
 import models
 import schemas
 from database import engine, get_db
+from sqlalchemy.orm import joinedload
 
 # IMPORTACIÓN PARA SOLUCIONAR BLOQUEOS DE CORS EN EL FRONTEND
 from fastapi.middleware.cors import CORSMiddleware
@@ -112,6 +113,7 @@ def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depend
         "access_token": token_acceso, 
         "token_type": "bearer",
         "rol_id": usuario.rol_id,
+        "id": usuario.id,
         "nombre": usuario.nombre
     }
 
@@ -272,56 +274,70 @@ def obtener_datos_invitacion(codigo: str, db: Session = Depends(get_db)):
 # --- VALIDACIÓN DE GUARDIA ---
 @app.post("/visitas/pre-autorizada/validar/", response_model=schemas.VisitaOut)
 def validar_ingreso_preautorizado(
-    datos: schemas.ValidarInvitacionIn, 
-    background_tasks: BackgroundTasks, 
+    datos_entrada: schemas.ValidarInvitacionIn,  # <-- Usamos el esquema correcto que tiene el código
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
-    agente_actual: models.Usuario = Depends(auth_dependencies.verificar_agente)
+    agente_actual: models.Usuario = Depends(auth_dependencies.verificar_agente) # <-- Seguridad activa
 ):
-    invitacion = db.query(models.Invitacion).filter(models.Invitacion.codigo_invitacion == datos.codigo_invitacion).first()
+    # 1. Buscar la invitación por el código enviado desde el frontend
+    invitacion = db.query(models.Invitacion).filter(
+        models.Invitacion.codigo_invitacion == datos_entrada.codigo_invitacion
+    ).first()
+    
     if not invitacion:
         raise HTTPException(status_code=404, detail="Código de invitación no válido o inexistente")
     
+    # 2. Verificar si ya fue utilizada
     if invitacion.usada:
         raise HTTPException(status_code=400, detail="Este código de invitación ya fue utilizado")
     
+    # 3. Validar la existencia del vecino y su vivienda
     vecino = db.query(models.Usuario).filter(models.Usuario.id == invitacion.vecino_id).first()
     if not vecino:
         raise HTTPException(status_code=404, detail="El vecino que generó la invitación no existe")
-
+        
     vivienda = db.query(models.Vivienda).filter(models.Vivienda.vecino_id == vecino.id).first()
     if not vivienda:
-        raise HTTPException(status_code=404, detail="El vecino que invita no tiene una vivienda asignada actualmente")
+        raise HTTPException(status_code=404, detail="El vecino que invita no tiene una vivienda asignada")
     
+    # 4. Crear el registro de la visita usando los datos reales del Agente Logueado
     nueva_visita = models.Visita(
         nombre_visitante=invitacion.nombre_visitante,
-        dpi_licencia=datos.dpi_licencia,
-        placa_vehiculo=datos.placa_vehiculo,
+        dpi_licencia=datos_entrada.dpi_licencia,
+        placa_vehiculo=datos_entrada.placa_vehiculo if datos_entrada.placa_vehiculo else None,
         vivienda_id=vivienda.id,
-        agente_id=datos.agente_id,         
+        agente_id=agente_actual.id,  # <-- Aquí usamos el ID real del token seguro
         tipo_ingreso="Pre-autorizado",
-        estado_correo="Pendiente"        
+        estado_correo="Pendiente"
     )
     
+    # 5. Marcar la invitación como quemada/usada para que no se duplique
     invitacion.usada = True
+    
+    # 6. Guardar cambios en la base de datos
     db.add(nueva_visita)
     db.commit()
     db.refresh(nueva_visita)
     
+    # 7. Formatear la fecha para el correo
     try:
         fecha_formateada = nueva_visita.fecha_hora_entrada.strftime("%d/%m/%Y %H:%M:%S")
     except Exception:
         fecha_formateada = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
-
+        
+    # 8. Despachar el correo en segundo plano
+    print(f"DEBUG: Enviando correo al vecino: ID={vecino.id} | Correo Real en DB={vecino.correo}")
     background_tasks.add_task(
-        enviar_correo_notificacion, 
-        correo_vecino=vecino.correo, 
-        nombre_visitante=nueva_visita.nombre_visitante, 
+        enviar_correo_notificacion,
+        correo_vecino=vecino.correo,
+        nombre_visitante=nueva_visita.nombre_visitante,
         fecha_hora=fecha_formateada
     )
     
     return nueva_visita
 
 
+# --- MÓDULO 3: REGISTRO DE VISITANTES NORMALES ---
 # --- MÓDULO 3: REGISTRO DE VISITANTES NORMALES ---
 @app.post("/visitas/normal/", response_model=schemas.VisitaOut)
 def registrar_visita_normal(
@@ -330,28 +346,37 @@ def registrar_visita_normal(
     db: Session = Depends(get_db),
     agente_actual: models.Usuario = Depends(auth_dependencies.verificar_agente)
 ):
+    # 1. Buscar al vecino por su código único
     vecino = db.query(models.Usuario).filter(models.Usuario.codigo_unico == visita.codigo_vecino).first()
     if not vecino:
         raise HTTPException(status_code=404, detail="Código de vecino no válido")
 
+    # 2. Buscar la vivienda asociada a ese vecino
     vivienda = db.query(models.Vivienda).filter(models.Vivienda.vecino_id == vecino.id).first()
     if not vivienda:
         raise HTTPException(status_code=404, detail="El vecino no tiene una vivienda asignada")
 
+    # 3. Crear el registro mapeando de forma segura el ID real del guardia logueado
     nueva_visita = models.Visita(
         nombre_visitante=visita.nombre_visitante,
         dpi_licencia=visita.dpi_licencia,
-        placa_vehiculo=visita.placa_vehiculo,
+        placa_vehiculo=visita.placa_vehiculo if visita.placa_vehiculo else None,
         vivienda_id=vivienda.id,
-        agente_id=visita.agente_id,  
-        tipo_ingreso="Normal"
+        agente_id=agente_actual.id,  # 💡 Cambiado de visita.agente_id a agente_actual.id (¡Adiós error del 0!)
+        tipo_ingreso="Normal",
+        qr_code=None,
+        estado_correo="Pendiente"     # Se marca como pendiente porque despacharemos la tarea abajo
     )
     
     db.add(nueva_visita)
     db.commit()
     db.refresh(nueva_visita)
     
-    fecha_formateada = nueva_visita.fecha_hora_entrada.strftime("%d/%m/%Y %H:%M:%S")
+    # 4. Formatear fecha y despachar la notificación en segundo plano
+    try:
+        fecha_formateada = nueva_visita.fecha_hora_entrada.strftime("%d/%m/%Y %H:%M:%S")
+    except Exception:
+        fecha_formateada = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
     
     background_tasks.add_task(
         enviar_correo_notificacion, 
@@ -388,7 +413,11 @@ def obtener_historial_general(
     db: Session = Depends(get_db),
     agente_actual: models.Usuario = Depends(auth_dependencies.verificar_agente)
 ):
-    visitas = db.query(models.Visita).order_by(desc(models.Visita.fecha_hora_entrada)).all()
+    # Aquí es donde ocurre la magia con .options(joinedload(...))
+    visitas = db.query(models.Visita).options(
+        joinedload(models.Visita.vivienda).joinedload(models.Vivienda.vecino)
+    ).order_by(desc(models.Visita.fecha_hora_entrada)).all()
+    
     return visitas
 
 
@@ -436,3 +465,4 @@ def buscar_visitas_por_placa(
 ):
     visitas = db.query(models.Visita).filter(models.Visita.placa_vehiculo.ilike(f"%{placa}%")).order_by(desc(models.Visita.fecha_hora_entrada)).all()
     return visitas
+

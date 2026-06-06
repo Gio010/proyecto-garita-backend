@@ -2,111 +2,146 @@
 <html lang="es">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Panel del Agente - Garita Tecnológica</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
-    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    <title>Control de Garita - Seguridad</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script defer src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js"></script>
 </head>
-<body class="bg-light" x-data="{
-    token: localStorage.getItem('token'),
-    codigoQR: '',
-    visitante: null,
-    errorMensaje: '',
-    cargando: false,
+<body class="bg-light">
 
-    init() {
-        if (!this.token || localStorage.getItem('rol_id') !== '2') {
-            alert('Acceso restringido a personal de seguridad.');
-            window.location.href = 'index.html';
-        }
-    },
-
-    async buscarVisita() {
-        if (!this.codigoQR) return;
-        this.cargando = true;
-        this.errorMensaje = '';
-        this.visitante = null;
-
-        try {
-            // Llamada al nuevo endpoint GET
-            let respuesta = await fetch(`http://127.0.0.1:8000/invitaciones/buscar/${this.codigoQR}`, {
-                headers: { 'Authorization': 'Bearer ' + this.token }
-            });
-
-            let data = await respuesta.json();
-            if (!respuesta.ok) throw new Error(data.detail || 'Código no encontrado');
-            
-            this.visitante = data; 
-        } catch (err) {
-            this.errorMensaje = err.message;
-        } finally {
-            this.cargando = false;
-        }
-    },
-
-    async registrarIngreso() {
-        this.cargando = true;
-        try {
-            let respuesta = await fetch('http://127.0.0.1:8000/visitas/pre-autorizada/validar/', {
-                method: 'POST',
-                headers: { 
-                    'Content-Type': 'application/json',
-                    'Authorization': 'Bearer ' + this.token 
-                },
-                body: JSON.stringify({
-                    codigo_invitacion: this.codigoQR,
-                    dpi_licencia: 'N/A', // Puedes agregar campos en el HTML para esto si lo deseas
-                    placa_vehiculo: 'N/A',
-                    agente_id: 1 // Ajusta según el ID del agente logueado
-                })
-            });
-
-            if (!respuesta.ok) throw new Error('Error al registrar el ingreso');
-            
-            alert('¡Ingreso registrado exitosamente!');
-            this.codigoQR = '';
-            this.visitante = null;
-        } catch (err) {
-            alert(err.message);
-        } finally {
-            this.cargando = false;
-        }
-    },
-
-    cerrarSesion() {
-        localStorage.clear();
-        window.location.href = 'index.html';
-    }
-}">
-
-    <nav class="navbar navbar-dark bg-dark mb-4">
-        <div class="container">
-            <span class="navbar-brand">Panel del Agente de Seguridad</span>
-            <button @click="cerrarSesion()" class="btn btn-danger btn-sm">Cerrar Sesión</button>
-        </div>
-    </nav>
-
+<nav class="navbar navbar-dark bg-dark mb-4">
     <div class="container">
-        <div class="row">
-            <div class="col-md-6 offset-md-3">
-                <div class="card shadow p-4">
-                    <h4 class="mb-3">Validar Acceso</h4>
-                    <div class="input-group mb-3">
-                        <input type="text" class="form-control" x-model="codigoQR" placeholder="Ingresar código (INV-XXXXXX)">
-                        <button class="btn btn-primary" @click="buscarVisita()" :disabled="cargando">Buscar</button>
-                    </div>
+        <span class="navbar-brand">GaritaResidencial</span>
+        <span class="text-white">Agente: <span id="nombreAgente"></span> 
+            <button class="btn btn-danger btn-sm ms-3" onclick="localStorage.clear(); window.location.href='index.html'">Cerrar Sesión</button>
+        </span>
+    </div>
+</nav>
 
-                    <div class="alert alert-danger" x-show="errorMensaje" x-text="errorMensaje"></div>
-
-                    <div x-show="visitante" class="mt-4 p-3 border rounded bg-light">
-                        <h5>Datos de la Visita</h5>
-                        <p><strong>Visitante:</strong> <span x-text="visitante?.nombre_visitante"></span></p>
-                        <p><strong>Fecha Programada:</strong> <span x-text="visitante?.fecha_programada"></span></p>
-                        <button class="btn btn-success w-100" @click="registrarIngreso()" :disabled="cargando">Confirmar Ingreso</button>
-                    </div>
-                </div>
-            </div>
+<div class="container" x-data="agenteController()" x-init="init()">
+    
+    <div class="card p-4 shadow-sm mb-4">
+        <h4 class="text-primary">Escanear o Ingresar Código QR</h4>
+        <div class="input-group">
+            <input type="text" class="form-control" x-model="codigoBusqueda" placeholder="EJ: INV-123456">
+            <button class="btn btn-primary" @click="buscarInvitacion()">Buscar</button>
         </div>
     </div>
+
+    <div class="card p-4 shadow-sm mb-4">
+        <h4 class="text-primary">Registro de Visita Normal</h4>
+        <div class="row g-3">
+            <div class="col-md-6"><input type="text" class="form-control" x-model="formNormal.nombre_visitante" placeholder="Nombre del Visitante"></div>
+            <div class="col-md-6"><input type="text" class="form-control" x-model="formNormal.dpi_licencia" placeholder="DPI o Licencia"></div>
+            <div class="col-md-6"><input type="text" class="form-control" x-model="formNormal.placa_vehiculo" placeholder="Placa (Opcional)"></div>
+            <div class="col-md-6"><input type="text" class="form-control" x-model="formNormal.codigo_vecino" placeholder="Código de Vecino (Ej: VN-123A)"></div>
+            <div class="col-12"><button class="btn btn-success w-100" @click="registrarVisitaNormal()">Registrar Ingreso Manual</button></div>
+        </div>
+    </div>
+
+    <div class="card p-4 shadow-sm">
+        <h4>Visitantes Adentro del Residencial</h4>
+        <table class="table table-striped mt-3">
+            <thead>
+                <tr>
+                    <th>Visitante</th>
+                    <th>Documento</th>
+                    <th>Tipo</th>
+                    <th>Entrada</th>
+                    <th>Acción</th>
+                </tr>
+            </thead>
+            <tbody>
+                <template x-for="visita in visitantesActivos" :key="visita.id">
+                    <tr>
+                        <td x-text="visita.nombre_visitante"></td>
+                        <td x-text="visita.dpi_licencia"></td>
+                        <td><span class="badge bg-info" x-text="visita.tipo_ingreso"></span></td>
+                        <td x-text="new Date(visita.fecha_hora_entrada).toLocaleTimeString()"></td>
+                        <td><button class="btn btn-danger btn-sm" @click="darSalida(visita.id)">Dar Salida</button></td>
+                    </tr>
+                </template>
+            </tbody>
+        </table>
+    </div>
+
+    <div class="card p-4 shadow-sm mt-4">
+        <h4 class="text-primary">Historial de Visitas</h4>
+        <div class="table-responsive">
+            <table class="table table-hover mt-3">
+                <thead class="table-light">
+                    <tr>
+                        <th>Visitante</th>
+                        <th>Placa</th>
+                        <th>Entrada</th>
+                        <th>Estado</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <template x-for="visita in historialVisitas" :key="visita.id">
+                        <tr>
+                            <td x-text="visita.nombre_visitante"></td>
+                            <td x-text="visita.placa_vehiculo || 'N/A'"></td>
+                            <td x-text="new Date(visita.fecha_hora_entrada).toLocaleString()"></td>
+                            <td>
+                                <span class="badge" 
+                                      :class="visita.fecha_hora_salida ? 'bg-secondary' : 'bg-success'"
+                                      x-text="visita.fecha_hora_salida ? 'Ya salió' : 'Dentro'">
+                                </span>
+                            </td>
+                        </tr>
+                    </template>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script>
+    function agenteController() {
+        return {
+            codigoBusqueda: '',
+            visitantesActivos: [],
+            historialVisitas: [],
+            formNormal: { nombre_visitante: '', dpi_licencia: '', placa_vehiculo: '', codigo_vecino: '' },
+
+            init() {
+                document.getElementById('nombreAgente').innerText = localStorage.getItem('nombre') || 'Invitado';
+                this.cargarDatos();
+            },
+
+            async cargarDatos() {
+                const token = localStorage.getItem('token');
+                const res = await fetch('http://127.0.0.1:8000/reportes/visitas/todas/', {
+                    headers: { 'Authorization': `Bearer ${token}` }
+                });
+                const data = await res.json();
+                this.historialVisitas = data;
+                this.visitantesActivos = data.filter(v => v.fecha_hora_salida === null);
+            },
+
+            async registrarVisitaNormal() {
+                const payload = { ...this.formNormal, agente_id: parseInt(localStorage.getItem('usuario_id')) };
+                const res = await fetch('http://127.0.0.1:8000/visitas/normal/', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${localStorage.getItem('token')}` },
+                    body: JSON.stringify(payload)
+                });
+                if (res.ok) { 
+                    alert("Registrado"); 
+                    this.formNormal = { nombre_visitante: '', dpi_licencia: '', placa_vehiculo: '', codigo_vecino: '' };
+                    this.cargarDatos(); 
+                } else { alert("Error al registrar"); }
+            },
+
+            async darSalida(id) {
+                await fetch(`http://127.0.0.1:8000/visitas/${id}/salida/`, { 
+                    method: 'PUT',
+                    headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
+                });
+                this.cargarDatos();
+            }
+        }
+    }
+</script>
 </body>
 </html>
